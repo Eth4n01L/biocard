@@ -1,0 +1,714 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>谜之Biocard Flash 读写工具</title>
+<style>
+:root{--bg:#f4f6f9;--cbg:#fff;--t:#1a1a2e;--t2:#6b7280;--br:#e5e7eb;--p:#2563eb;--ph:#1d4ed8;--dr:#dc2626;--dh:#b91c1c;--ok:#16a34a;--obg:#f0fdf4;--r:10px;--sh:0 1px 3px rgba(0,0,0,.08);--w:#f59e0b;}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Noto Sans SC",sans-serif;background:var(--bg);color:var(--t);line-height:1.6;max-width:860px;margin:0 auto;padding:20px 16px 60px}
+header{display:flex;align-items:center;gap:12px;margin-bottom:24px;padding-bottom:16px;border-bottom:2px solid var(--br)}
+header h1{font-size:1.5rem;font-weight:700}
+.card{background:var(--cbg);border-radius:var(--r);box-shadow:var(--sh);margin-bottom:16px;overflow:hidden}
+.card-header{display:flex;align-items:center;justify-content:space-between;padding:14px 20px;border-bottom:1px solid var(--br);background:#fafbfc}
+.card-header h2{font-size:1rem;font-weight:600}
+.card-body{padding:20px}
+.status{font-size:.8rem;font-weight:600;padding:3px 12px;border-radius:20px}
+.status.ok{background:var(--obg);color:var(--ok)}.status.no{background:#f3f4f6;color:#9ca3af}
+.btn{cursor:pointer;font-size:.875rem;font-weight:500;padding:8px 18px;border:none;border-radius:6px;transition:background .15s,opacity .15s}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.btn-p{background:var(--p);color:#fff}.btn-p:hover:not(:disabled){background:var(--ph)}
+.btn-d{background:var(--dr);color:#fff}.btn-s{background:#e5e7eb;color:#374151}
+.btn-xs{font-size:.75rem;padding:4px 12px;background:#e5e7eb;border-radius:4px}
+.btn-row,.file-row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:8px 0}
+.info-row{margin-top:12px;font-size:.875rem;color:var(--t2);display:flex;gap:16px;align-items:center}
+.form-group{margin-bottom:16px}.form-group label{display:block;font-weight:500;margin-bottom:6px;font-size:.9rem}
+.hint{display:block;color:#9ca3af;font-size:.8rem;margin-top:4px}
+textarea{width:100%;padding:10px 12px;border:1px solid var(--br);border-radius:6px;font-size:.875rem;font-family:inherit;resize:vertical}
+textarea:focus{outline:none;border-color:var(--p);box-shadow:0 0 0 3px rgba(37,99,235,.1)}
+input[type="file"]{font-size:.875rem}
+select{font-family:inherit; font-size:.875rem; border-radius:6px; cursor:pointer;}
+.tab-bar{display:flex;border-bottom:2px solid var(--br);margin-bottom:20px;overflow-x:auto;}
+.tab{background:none;border:none;padding:10px 20px;font-size:.875rem;font-weight:500;color:var(--t2);cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-2px;transition:color .15s,border-color .15s;white-space:nowrap;}
+.tab:hover{color:var(--t)}.tab.on{color:var(--p);border-bottom-color:var(--p)}
+.tc{display:none}.tc.on{display:block}
+.preview{margin-top:12px;padding:12px;background:#f0f9ff;border-radius:6px;font-size:.875rem}
+.progress-container{margin-bottom:12px;display:flex;align-items:center;gap:12px}
+.progress-bar{flex:1;height:8px;background:#e5e7eb;border-radius:4px;overflow:hidden}
+.progress-fill{height:100%;background:var(--p);width:0%;transition:width .15s, background .2s}
+#progress-text{font-size:.8rem;color:var(--t2);white-space:nowrap;min-width:140px}
+.log{max-height:300px;overflow-y:auto;font-family:"SF Mono",Menlo,Monaco,monospace;font-size:.8rem;background:#1e1e2e;color:#cdd6f4;padding:12px 16px;border-radius:6px;line-height:1.7}
+.log .i{color:#89b4fa}.log .ok{color:#a6e3a1}.log .e{color:#f38ba8}.log .w{color:#fab387}.log .hl{color:#f9e2af}
+.hidden{display:none!important}
+</style>
+</head>
+<body>
+<header><h1>谜之Biocard Flash 读写工具</h1><span id="plat-badge" style="background:#6b7280;color:#fff;font-size:.7rem;padding:2px 8px;border-radius:20px;"></span></header>
+
+<section class="card" id="dev-sec"><div class="card-header"><h2>设备连接</h2><span id="dev-st" class="status no">未连接</span></div>
+<div class="card-body"><div class="btn-row">
+<select id="spi-clk" class="btn btn-s" style="padding:8px; font-weight:bold; background:#e0e7ff; color:#3730a3; border:1px solid #c7d2fe;">
+  <option value="0" selected>60 MHz</option>
+  <option value="1">30 MHz</option>
+  <option value="2">15 MHz</option>
+  <option value="3">7.5 MHz</option>
+</select>
+<button id="btn-con" class="btn btn-p">WebUSB连接</button>
+<button id="btn-dis" class="btn btn-d" disabled>断开</button>
+</div><div class="info-row"><span id="dev-info">—</span><span id="flash-info" class="hidden"></span></div></div></section>
+
+<section class="card"><div class="card-header"><h2>Flash / EEPROM 操作</h2></div><div class="card-body">
+<div class="tab-bar">
+<button class="tab on" data-tab="write">文件写入</button>
+<button class="tab" data-tab="read">文件读取</button>
+<button class="tab" data-tab="text">额外文本</button>
+<button class="tab" data-tab="eeprom">25LC640 模式</button>
+</div>
+<div class="tc on" id="tab-write"><div class="form-group"><label>文件 (最大 15MB):</label>
+<div class="file-row"><input type="file" id="finp"><button id="btn-wf" class="btn btn-p" disabled>写入</button></div>
+<small class="hint">大小及文件名将自动保存。</small></div></div>
+<div class="tc" id="tab-read"><div class="form-group"><label>文件读取:</label>
+<div class="btn-row"><button id="btn-rf" class="btn btn-p" disabled>读文件信息</button>
+<button id="btn-dl" class="btn btn-s" disabled>下载</button></div>
+<div id="fpv" class="preview hidden"><strong>已存储:</strong> <span id="fsz"></span></div></div></div>
+<div class="tc" id="tab-text"><div class="form-group"><label>文本 (最大 100KB纯文本):</label>
+<textarea id="tinp" rows="6" placeholder="输入文本..."></textarea></div>
+<div class="btn-row"><button id="btn-wt" class="btn btn-p" disabled>写文本</button>
+<button id="btn-rt" class="btn btn-s" disabled>读文本</button>
+<button id="btn-ct" class="btn btn-s" disabled>清除Flash内文本</button></div></div>
+<!-- EEPROM 专属模式内容 -->
+<div class="tc" id="tab-eeprom"><div class="form-group"><label>25LC640 纯文本 (最大支持 8188 字节):</label>
+<textarea id="einp" rows="6" placeholder="输入将要存入 EEPROM 的纯文本..."></textarea>
+<small class="hint">文本不可超过 8188 字节。</small></div>
+<div class="btn-row"><button id="btn-ewt" class="btn btn-p" disabled>写入 EEPROM</button>
+<button id="btn-ert" class="btn btn-s" disabled>读取 EEPROM</button>
+<button id="btn-ect" class="btn btn-d" disabled>全片擦除 EEPROM</button></div></div>
+</div></section>
+
+<section class="card"><div class="card-header"><h2>日志</h2><button id="btn-clr" class="btn btn-xs">清空</button></div>
+<div class="card-body"><div class="progress-container hidden" id="prog-c">
+<div class="progress-bar"><div id="prog-f" class="progress-fill"></div></div><span id="prog-t"></span></div>
+<div class="log" id="log"></div></div></section>
+
+<section class="card" style="border:1px solid #fecaca"><div class="card-header"><h2>全片擦除</h2></div>
+<div class="card-body"><p style="color:var(--dr);font-size:.875rem;margin-bottom:12px">警告：清除所有数据(包含文件与文本)。</p>
+<button id="btn-era" class="btn btn-d" disabled>全片擦除</button></div></section>
+
+<script>
+// ==================== UTILS ====================
+function h8(v){return('0'+v.toString(16)).slice(-2)}
+function h32(v){return h8((v>>24)&0xff)+h8((v>>16)&0xff)+h8((v>>8)&0xff)+h8(v&0xff)}
+var PLAT=(function(){var u=navigator.userAgent;if(/iPhone|iPad|iPod/i.test(u))return'ios';if(/Android/i.test(u))return'android';if(/Mac/i.test(u))return'macos';if(/Win/i.test(u))return'windows';if(/Linux/i.test(u))return'linux';return'unknown'})();
+var PNM={ios:'iOS',android:'Android',macos:'macOS',windows:'Windows',linux:'Linux'},hasWU=typeof navigator.usb!=='undefined';
+
+var elLog;
+function log(m,c){c=c||'i';if(!elLog)return;var l=document.createElement('div');l.className=c;l.textContent='['+new Date().toLocaleTimeString()+'] '+m;elLog.appendChild(l);elLog.scrollTop=elLog.scrollHeight}
+function L(m){log(m,'i')}function LK(m){log(m,'ok')}function LE(m){log(m,'e')}function LW(m){log(m,'w')}
+
+// ==================== CH347 DRIVER ====================
+var VID=0x1a86,PID_V=0x55db,PID_H=0x55dc,PKT=512;
+var C_INIT=0xC0,C_CS=0xC1,C_RW=0xC2,C_BRD=0xC3;
+var PROT=[0x03,0x08,0x0E,0x02,0x0A];
+
+function CH347(){this.dev=null;this.epO=-1;this.epI=-1;this.ifN=-1;this.ok=false;}
+
+CH347.prototype._wp=async function(cmd,data){
+  var h=new Uint8Array(3+data.length);h[0]=cmd;h[1]=data.length&0xFF;h[2]=(data.length>>8)&0xFF;h.set(data,3);
+  await this.dev.transferOut(this.epO,h);
+};
+CH347.prototype._ti=function(len,tmo){
+  var d=this.dev,e=this.epI;
+  return Promise.race([d.transferIn(e,len),new Promise(function(_,rj){setTimeout(function(){rj(new Error('IN t/o '+tmo+'ms'));},tmo||5000)})]);
+};
+CH347.prototype._rp=async function(){
+  var fr=await this._ti(PKT,3000);var f=new Uint8Array(fr.data.buffer);
+  if(f.length<3)throw new Error('短包:'+f.length+'B');
+  var rlen=f[1]|(f[2]<<8);
+  var p=new Uint8Array(rlen),fc=f.slice(3),copied=Math.min(fc.length,rlen);p.set(fc.slice(0,copied),0);
+  var off=copied;while(off<rlen){var rem=rlen-off,cr=await this._ti(Math.min(rem,PKT),2000);var ck=new Uint8Array(cr.data.buffer);p.set(ck,off);off+=ck.length;if(ck.length<Math.min(rem,PKT))break;}
+  return p;
+};
+CH347.prototype._rw=async function(data){await this._wp(C_RW,data);return await this._rp();};
+CH347.prototype._bwr=async function(data){await this._wp(0xC4,data);return await this._rp();};
+
+CH347.prototype._brd=async function(rdLen){
+  var lb=new Uint8Array(4);lb[0]=rdLen&0xFF;lb[1]=(rdLen>>8)&0xFF;lb[2]=(rdLen>>16)&0xFF;lb[3]=(rdLen>>24)&0xFF;
+  await this._wp(C_BRD,lb);
+  var p=new Uint8Array(rdLen), off=0, leftover=new Uint8Array(0);
+  while(off<rdLen){
+    var fr=await this._ti(65536, 5000); 
+    var frData=new Uint8Array(fr.data.buffer);
+    var f=new Uint8Array(leftover.length+frData.length);
+    f.set(leftover); f.set(frData, leftover.length);
+    var i=0;
+    while(i<f.length && off<rdLen){
+      if(f.length-i<3) { leftover=f.slice(i); break; }
+      var sync=f.indexOf(C_BRD, i);
+      if(sync===-1) { leftover=new Uint8Array(0); break; }
+      i=sync;
+      if(f.length-i<3) { leftover=f.slice(i); break; }
+      var pLen=f[i+1]|(f[i+2]<<8);
+      if(f.length-i < 3+pLen) { leftover=f.slice(i); break; }
+      var chunk=Math.min(pLen, rdLen-off);
+      p.set(f.slice(i+3, i+3+chunk), off);
+      off+=chunk; i+=3+pLen;
+      leftover=new Uint8Array(0);
+    }
+  }
+  return p;
+};
+
+CH347.prototype._init=async function(mode,clk,csIdx,pol){
+  if(pol===undefined)pol=0;
+  var c1=new Uint8Array(20);
+  c1[0]=mode;c1[1]=clk;c1[2]=1;c1[3]=0;c1[4]=0;c1[5]=0xFF;
+  c1[6]=0x80|(csIdx&3);c1[7]=0;c1[8]=0;c1[9]=0;
+  c1[10]=pol;c1[11]=pol;
+  await this._wp(C_INIT,c1); try{await this._rp();}catch(e){}
+  await new Promise(function(r){setTimeout(r,10);});
+
+  var c2=new Uint8Array(20);
+  c2[0]=mode;c2[1]=clk;c2[2]=1;c2[3]=0;c2[4]=0;c2[5]=0xFF;
+  if(csIdx===0){c2[6]=0x01; c2[7]=0x00; c2[8]=0x01; c2[9]=0x00;}
+  else{c2[6]=0x00; c2[7]=0x01; c2[8]=0x00; c2[9]=0x01;}
+  c2[10]=pol;c2[11]=pol;
+  await this._wp(C_INIT,c2); try{await this._rp();}catch(e){}
+  await new Promise(function(r){setTimeout(r,50);});
+  
+  await this._act(false);
+};
+
+CH347.prototype._cs=async function(idx,on){
+  var byteIdx=idx===0?0:5,val=on?0x80:0xC0,p=new Uint8Array(10);p[byteIdx]=val;
+  await this._wp(C_CS,p);
+};
+
+CH347.prototype._act=async function(on){
+  var p=new Uint8Array(8); p[4]=on?0xF0:0xF8;
+  await this._wp(0xCC,p);
+  try{await this._rp();}catch(e){}
+};
+
+CH347.prototype.connect=async function(){
+  try{this.dev=await navigator.usb.requestDevice({filters:[{vendorId:VID,productId:PID_V},{vendorId:VID,productId:PID_H}]});}
+  catch(e){throw new Error('未找到CH347');}
+  await this.dev.open();if(!this.dev.configuration)await this.dev.selectConfiguration(1);
+  if(PLAT==='android')await new Promise(function(r){setTimeout(r,300);});
+  var cand=[];
+  for(var i=0;i<this.dev.configuration.interfaces.length;i++){var ifc=this.dev.configuration.interfaces[i];
+    for(var j=0;j<ifc.alternates.length;j++){var a=ifc.alternates[j],o=-1,n=-1;
+      for(var k=0;k<a.endpoints.length;k++){var e=a.endpoints[k];
+        if(e.direction==='out'&&(e.type==='interrupt'||e.type==='bulk'))o=e.endpointNumber;
+        if(e.direction==='in'&&(e.type==='interrupt'||e.type==='bulk'))n=e.endpointNumber;}
+      if(o>=0&&n>=0&&!PROT.includes(a.interfaceClass))cand.push({n:ifc.interfaceNumber,o:o,i:n});}}
+  if(!cand.length){await this.dev.close();throw new Error('无可用接口');}
+  var le=null;for(var c=0;c<cand.length;c++){try{await this.dev.claimInterface(cand[c].n);this.epO=cand[c].o;this.epI=cand[c].i;this.ifN=cand[c].n;le=null;break;}catch(e){le=e;}}
+  if(le){throw new Error('接口声明失败');}
+  this.ok=true;
+};
+
+CH347.prototype.close=async function(){
+  this.ok=false;
+  if(this.dev){
+    try{await this.dev.releaseInterface(this.ifN);}catch(e){}
+    try{await this.dev.close();}catch(e){}
+    this.dev=null;
+  }
+};
+
+async function discover(ch, selClk){
+  var best=null;
+  for(var cs=0;cs<2&&!best;cs++){
+    for(var mode=0;mode<=3&&!best;mode+=3){
+      for(var pol=0;pol<=1&&!best;pol++){
+        try{
+          await ch._init(mode,selClk,cs,pol);
+          var d=new Uint8Array(4);d[0]=0x9F;d[1]=0xFF;d[2]=0xFF;d[3]=0xFF;
+          await ch._cs(cs, true);
+          var p; try { p = await ch._rw(d); } finally { await ch._cs(cs, false); }
+          if(p&&p.length>=4){
+            var mfg=p[1],mem=p[2],cap=p[3],jid=(mfg<<16)|(mem<<8)|cap;
+            if(mfg!==0&&mfg!==0xFF&&jid!==0xFFFFFF&&jid!==0){
+              best={cs:cs,mode:mode,clk:selClk,pol:pol,mfg:mfg,mem:mem,cap:cap,id:jid};
+            }
+          }
+        }catch(e){}
+      }
+    }
+  }
+  return best||{cs:0,mode:0,clk:selClk,pol:0};
+}
+
+// ==================== SPI FLASH REGIONS ====================
+var C_WREN=0x06,C_RDSR=0x05,C_FAST_READ=0x0B,C_PP=0x02,C_CE=0xC7;
+var SZ=4096,PG=256;
+var MAXF = 15 * 1024 * 1024;
+var TEXT_START = 15 * 1024 * 1024; 
+var TEXT_MAX = 100 * 1024;
+
+function SpiFlash(ch){this.ch=ch;this.cs=0;}
+
+SpiFlash.prototype.readStatus=async function(){
+  await this.ch._cs(this.cs,true);
+  var b=new Uint8Array(2);b[0]=C_RDSR;b[1]=0xFF;
+  var p=await this.ch._rw(b);
+  await this.ch._cs(this.cs,false);
+  return p[1];
+};
+
+SpiFlash.prototype.waitReady=async function(tmo){
+  tmo=tmo||10000; var st=Date.now();
+  while(Date.now()-st<tmo){
+    var sr=await this.readStatus();
+    if((sr&1)===0) return;
+  }
+  throw new Error('Flash忙超时');
+};
+
+SpiFlash.prototype.writeEnable=async function(){
+  await this.ch._cs(this.cs,true);
+  var b=new Uint8Array(1);b[0]=C_WREN;await this.ch._rw(b);
+  await this.ch._cs(this.cs,false);
+};
+
+SpiFlash.prototype.eraseRange=async function(addr,len,onP){
+  var end=addr+len, current=Math.floor(addr/SZ)*SZ, target=Math.ceil(end/SZ)*SZ;
+  var total = target - current, start = current;
+  var act=true; await this.ch._act(act);
+  var lastAct = current;
+  while(current<target){
+    if(current%65536===0 && target-current>=65536){
+      await this.writeEnable(); await this.ch._cs(this.cs,true);
+      var b=new Uint8Array(4);b[0]=0xD8;b[1]=(current>>16)&0xFF;b[2]=(current>>8)&0xFF;b[3]=current&0xFF;
+      await this.ch._rw(b); await this.ch._cs(this.cs,false); await this.waitReady(3000);
+      current+=65536;
+    } else {
+      await this.writeEnable(); await this.ch._cs(this.cs,true);
+      var b=new Uint8Array(4);b[0]=0x20;b[1]=(current>>16)&0xFF;b[2]=(current>>8)&0xFF;b[3]=current&0xFF;
+      await this.ch._rw(b); await this.ch._cs(this.cs,false); await this.waitReady(1000);
+      current+=4096;
+    }
+    if (current - lastAct >= 131072) {
+      act=!act; await this.ch._act(act); lastAct = current;
+    }
+    if (onP) onP(current - start, total, 'erase'); 
+  }
+  await this.ch._act(false);
+};
+
+SpiFlash.prototype.eraseAll=async function(onP){
+  var act=true; await this.ch._act(act);
+  await this.writeEnable(); await this.ch._cs(this.cs,true);
+  var b=new Uint8Array(1);b[0]=C_CE; await this.ch._rw(b); await this.ch._cs(this.cs,false);
+  var st = Date.now();
+  var est = 40000;
+  while(Date.now() - st < 90000) {
+      var el = Date.now() - st;
+      var prog = Math.min(el / est * 100, 99);
+      if(onP) onP(prog, 100, 'eraseAll');
+      act=!act; await this.ch._act(act);
+      var sr = await this.readStatus();
+      if((sr&1) === 0) break;
+      await new Promise(function(r){setTimeout(r, 500);});
+  }
+  if(onP) onP(100, 100, 'eraseAll');
+  await this.ch._act(false);
+};
+
+SpiFlash.prototype.writePage=async function(addr,data){
+  await this.writeEnable(); await this.ch._cs(this.cs,true);
+  var b=new Uint8Array(4+data.length);b[0]=C_PP;b[1]=(addr>>16)&0xFF;b[2]=(addr>>8)&0xFF;b[3]=addr&0xFF;b.set(data,4);
+  await this.ch._bwr(b); await this.ch._cs(this.cs,false); await this.waitReady(5000);
+};
+
+SpiFlash.prototype.write=async function(addr,data,onP){
+  var off=0,tot=data.length;
+  var act=true; await this.ch._act(act);
+  var lastAct = 0;
+  while(off<tot){
+    var pa=addr+off,po=pa%PG,rp=PG-po,cs=Math.min(tot-off,rp);
+    await this.writePage(pa,data.slice(off,off+cs));
+    off+=cs; 
+    if (off - lastAct >= 131072) {
+      act=!act; await this.ch._act(act); lastAct = off;
+    }
+    if(onP)onP(off,tot,'write');
+  }
+  await this.ch._act(false);
+};
+
+SpiFlash.prototype.read=async function(addr,len,onP){
+  var CH=131072,res=new Uint8Array(len),off=0;
+  var act=true; await this.ch._act(act);
+  while(off<len){
+    var cs=Math.min(len-off,CH),a=addr+off;
+    var cmd=new Uint8Array(5);cmd[0]=C_FAST_READ;cmd[1]=(a>>16)&0xFF;cmd[2]=(a>>8)&0xFF;cmd[3]=a&0xFF;cmd[4]=0x00;
+    await this.ch._cs(this.cs,true); await this.ch._rw(cmd);
+    var ck=await this.ch._brd(cs); await this.ch._cs(this.cs,false);
+    res.set(ck,off); off+=ck.length;
+    act=!act; await this.ch._act(act);
+    if(ck.length<cs)break; if(onP)onP(off,len,'read');
+  }
+  await this.ch._act(false);
+  return res.slice(0,off);
+};
+
+SpiFlash.prototype.writeFile=async function(fd,name,onP){
+  var d=new Uint8Array(fd),fs=d.length;
+  var nameBytes=new TextEncoder().encode(name);
+  var nameLen=nameBytes.length>255?255:nameBytes.length;
+  nameBytes=nameBytes.slice(0,nameLen);
+  var tot=4+2+1+nameLen+fs;
+  if(tot > MAXF) throw new Error('文件总尺寸超出最大限制 15MB');
+  await this.eraseRange(0,tot,onP);
+  var hdr=new Uint8Array(4+2+1+nameLen);
+  hdr[0]=fs&0xFF;hdr[1]=(fs>>8)&0xFF;hdr[2]=(fs>>16)&0xFF;hdr[3]=(fs>>24)&0xFF;
+  hdr[4]=0x46; hdr[5]=0x4C;
+  hdr[6]=nameLen;
+  hdr.set(nameBytes,7);
+  await this.write(0,hdr);
+  await this.write(hdr.length,d,onP);
+  return tot;
+};
+
+SpiFlash.prototype.readFileInfo=async function(){
+  var head=await this.read(0,264);
+  var fs=(head[0]|(head[1]<<8)|(head[2]<<16)|(head[3]<<24))>>>0;
+  if(fs===0xFFFFFFFF||fs===0||fs>MAXF)return null;
+  if(head[4]===0x46&&head[5]===0x4C){ 
+    var nameLen=head[6];
+    var nameBytes=head.slice(7,7+nameLen);
+    var name=new TextDecoder().decode(nameBytes);
+    if(!name)name="flash_dump.bin";
+    return{size:fs,name:name,headLen:7+nameLen};
+  }else{
+    return{size:fs,name:"flash_dump.bin",headLen:4};
+  }
+};
+
+SpiFlash.prototype.readFile=async function(onP){
+  var info=await this.readFileInfo();
+  if(!info)return null;
+  var d=await this.read(info.headLen,info.size,onP);
+  return{data:d,name:info.name};
+};
+
+SpiFlash.prototype.writeText=async function(t){
+  var tb=new TextEncoder().encode(t);
+  if(tb.length > TEXT_MAX) throw new Error('文本超出 100KB 最大限制');
+  var tot=4+tb.length;
+  await this.eraseRange(TEXT_START, tot);
+  var lb=new Uint8Array(4);lb[0]=tb.length&0xFF;lb[1]=(tb.length>>8)&0xFF;lb[2]=(tb.length>>16)&0xFF;lb[3]=(tb.length>>24)&0xFF;
+  await this.write(TEXT_START, lb);
+  if(tb.length>0) await this.write(TEXT_START+4, tb);
+  return tb.length;
+};
+
+SpiFlash.prototype.readText=async function(){
+  var lb=await this.read(TEXT_START, 4);
+  var tl=(lb[0]|(lb[1]<<8)|(lb[2]<<16)|(lb[3]<<24))>>>0;
+  if(tl===0xFFFFFFFF||tl===0||tl>TEXT_MAX) return'';
+  var tb=await this.read(TEXT_START+4, tl);
+  return new TextDecoder().decode(tb);
+};
+
+// ==================== SPI 25LC EEPROM ====================
+function SpiEeprom(ch){this.ch=ch;this.cs=0;}
+
+SpiEeprom.prototype.readStatus=async function(){
+  await this.ch._cs(this.cs,true);
+  var b=new Uint8Array(2);b[0]=C_RDSR;b[1]=0xFF;
+  var p=await this.ch._rw(b);
+  await this.ch._cs(this.cs,false);
+  return p[1];
+};
+
+SpiEeprom.prototype.waitReady=async function(tmo){
+  tmo=tmo||5000; var st=Date.now();
+  while(Date.now()-st<tmo){
+    var sr=await this.readStatus();
+    if((sr&1)===0) return;
+    await new Promise(function(r){setTimeout(r, 2);});
+  }
+  throw new Error('EEPROM忙超时');
+};
+
+SpiEeprom.prototype.writeEnable=async function(){
+  await this.ch._cs(this.cs,true);
+  var b=new Uint8Array(1);b[0]=C_WREN;await this.ch._rw(b);
+  await this.ch._cs(this.cs,false);
+};
+
+SpiEeprom.prototype.writePage=async function(addr,data){
+  await this.writeEnable(); await this.ch._cs(this.cs,true);
+  var b=new Uint8Array(3+data.length);
+  b[0]=0x02;
+  b[1]=(addr>>8)&0xFF;
+  b[2]=addr&0xFF;
+  b.set(data,3);
+  await this.ch._bwr(b); 
+  await this.ch._cs(this.cs,false); 
+  await this.waitReady(100);
+};
+
+SpiEeprom.prototype.writeText=async function(t, onP){
+  var tb=new TextEncoder().encode(t);
+  if(tb.length > 8192 - 4) throw new Error('文本超限 (最大支持 8188 字节)');
+  var tot=4+tb.length;
+  var d=new Uint8Array(tot);
+  d[0]=tb.length&0xFF;d[1]=(tb.length>>8)&0xFF;d[2]=(tb.length>>16)&0xFF;d[3]=(tb.length>>24)&0xFF;
+  d.set(tb,4);
+  
+  var act=true; await this.ch._act(act);
+  var off=0;
+  var PG=32;
+  var lastAct = 0;
+  while(off<tot){
+    var pa=off;
+    var rp=PG-(pa%PG);
+    var cs=Math.min(tot-off,rp);
+    await this.writePage(pa,d.slice(off,off+cs));
+    off+=cs; 
+    if (off - lastAct >= 2048) {
+      act=!act; await this.ch._act(act); lastAct = off;
+    }
+    if(onP)onP(off,tot,'write');
+  }
+  await this.ch._act(false);
+  return tb.length;
+};
+
+SpiEeprom.prototype.readText=async function(onP){
+  var act=true; await this.ch._act(act);
+  var cmd=new Uint8Array(3); cmd[0]=0x03; cmd[1]=0; cmd[2]=0;
+  await this.ch._cs(this.cs,true); await this.ch._rw(cmd);
+  var lb=await this.ch._brd(4); await this.ch._cs(this.cs,false);
+  
+  var tl=(lb[0]|(lb[1]<<8)|(lb[2]<<16)|(lb[3]<<24))>>>0;
+  if(tl===0xFFFFFFFF||tl===0||tl>(8192-4)){
+    await this.ch._act(false);
+    return '';
+  }
+  
+  var tb=new Uint8Array(tl);
+  var off=0;
+  var lastAct = 0;
+  while(off<tl){
+    var cs=Math.min(tl-off, 4096);
+    var a=off+4;
+    var rcmd=new Uint8Array(3); rcmd[0]=0x03; rcmd[1]=(a>>8)&0xFF; rcmd[2]=a&0xFF;
+    await this.ch._cs(this.cs,true); await this.ch._rw(rcmd);
+    var ck=await this.ch._brd(cs); await this.ch._cs(this.cs,false);
+    tb.set(ck,off); off+=ck.length;
+    if (off - lastAct >= 2048) {
+      act=!act; await this.ch._act(act); lastAct = off;
+    }
+    if(ck.length<cs)break;
+    if(onP)onP(off,tl,'read');
+  }
+  await this.ch._act(false);
+  return new TextDecoder().decode(tb);
+};
+
+SpiEeprom.prototype.eraseAll=async function(onP){
+  var tot=8192; // 25LC640 8KB容量
+  var act=true; await this.ch._act(act);
+  var off=0;
+  var PG=32;
+  var d=new Uint8Array(PG);
+  d.fill(0xFF);
+  var lastAct = 0;
+  while(off<tot){
+    await this.writePage(off,d);
+    off+=PG; 
+    if (off - lastAct >= 2048) {
+      act=!act; await this.ch._act(act); lastAct = off;
+    }
+    if(onP)onP(off,tot,'eraseAllEEPROM');
+  }
+  await this.ch._act(false);
+};
+
+// ==================== APP ====================
+(function(){
+'use strict';var ch=new CH347(),flash=new SpiFlash(ch),eeprom=new SpiEeprom(ch);var cfg=null;
+function $(s){return document.querySelector(s);}function $$(s){return document.querySelectorAll(s);}
+elLog=$('#log');var elDS=$('#dev-st'),elDI=$('#dev-info'),elFI=$('#flash-info');var elBC=$('#btn-con'),elBD=$('#btn-dis');
+var elWF=$('#btn-wf'),elRF=$('#btn-rf'),elDL=$('#btn-dl');var elWT=$('#btn-wt'),elRT=$('#btn-rt'),elCT=$('#btn-ct'),elEA=$('#btn-era');
+var elEWT=$('#btn-ewt'),elERT=$('#btn-ert'),elECT=$('#btn-ect');
+var elFIn=$('#finp'),elFPv=$('#fpv'),elFSz=$('#fsz'),elTI=$('#tinp'),elEEInp=$('#einp');
+var elPC=$('#prog-c'),elPF=$('#prog-f'),elPT=$('#prog-t'),elClk=$('#spi-clk');
+
+function sp(){elPC.classList.remove('hidden');}
+function hp(){elPC.classList.add('hidden');}
+
+function spg(c,t,phase){
+  var pct=Math.round((c/t)*100);
+  elPF.style.width=pct+'%';
+  if(phase==='erase'){
+    elPF.style.background='#f59e0b';
+    elPT.textContent='擦除中: '+(c/1024).toFixed(1)+' / '+(t/1024).toFixed(1)+' KB ('+pct+'%)';
+  }else if(phase==='eraseAll'){
+    elPF.style.background='#f59e0b';
+    elPT.textContent='全片擦除中: 进度 ~' + pct + '%';
+  }else if(phase==='eraseAllEEPROM'){
+    elPF.style.background='#f59e0b';
+    elPT.textContent='EEPROM擦除中: '+(c/1024).toFixed(1)+' / '+(t/1024).toFixed(1)+' KB ('+pct+'%)';
+  }else if(phase==='write'){
+    elPF.style.background='var(--p)';
+    elPT.textContent='写入中: '+(c/1024).toFixed(1)+' / '+(t/1024).toFixed(1)+' KB ('+pct+'%)';
+  }else if(phase==='read'){
+    elPF.style.background='var(--ok)';
+    elPT.textContent='读取中: '+(c/1024).toFixed(1)+' / '+(t/1024).toFixed(1)+' KB ('+pct+'%)';
+  }
+}
+
+function sbe(c){[elBD,elWF,elRF,elDL,elWT,elRT,elCT,elEA,elEWT,elERT,elECT].forEach(function(b){b.disabled=!c;});elBC.disabled=c;elClk.disabled=c;}
+
+async function rfI(){
+  try{
+    var info=await flash.readFileInfo();
+    if(info&&info.size>0){
+      elFSz.textContent=info.name+' — '+info.size+' 字节 ('+(info.size/1024/1024).toFixed(2)+' MB)';
+      elFPv.classList.remove('hidden');
+      try{elTI.value=await flash.readText();}catch(e){}
+    }else elFPv.classList.add('hidden');
+  }catch(e){}
+}
+
+elBC.addEventListener('click',async function(){
+  try{
+    var selClk=parseInt(elClk.value,10);
+    var hzM=[60,30,15,7.5][selClk];
+    L('正在连接与检测 (频率: '+hzM+'MHz)...');
+    await ch.connect();
+    cfg=await discover(ch, selClk);flash.cs=cfg.cs;eeprom.cs=cfg.cs;
+    if(cfg.id){
+      LK('检测成功: Flash JEDEC=0x'+h32(cfg.id)+' (CS'+(cfg.cs+1)+')');
+      elFI.textContent='Flash JEDEC=0x'+h32(cfg.id);
+    }else{
+      LW('未检测到Flash标识 (可能是 25LC640 EEPROM 模式或线路干扰)，使用预设通道');
+      elFI.textContent='未知 / 预设 CS'+(cfg.cs+1);
+    }
+    elFI.classList.remove('hidden');
+    await ch._init(cfg.mode,cfg.clk,cfg.cs,cfg.pol||0);
+    elDS.textContent='已连接 ('+hzM+'MHz)';elDS.className='status ok';elDI.textContent='CH347 IF'+ch.ifN;
+    sbe(true);setTimeout(function(){rfI();},200);
+  }catch(e){LE('连接失败: '+e.message);}
+});
+
+elBD.addEventListener('click',async function(){try{await ch.close();LK('已断开连接');elDS.textContent='未连接';elDS.className='status no';elDI.textContent='—';elFI.classList.add('hidden');elFPv.classList.add('hidden');sbe(false);}catch(e){LE('断开: '+e.message);}});
+
+elWF.addEventListener('click',async function(){
+  var f=elFIn.files[0];if(!f){LW('请选择文件');return;}
+  if(f.size > MAXF) { LE('文件超限 (不可超过15MB)'); return; }
+  if(!confirm('确认将此文件写入Flash吗？\n此操作将覆写现有文件！')) return;
+  try{
+    var st=Date.now();
+    L('上传开始: '+f.name+' ('+(f.size/1024).toFixed(1)+' KB)');
+    sp();var buf=await f.arrayBuffer();
+    await flash.writeFile(buf, f.name, function(c,t,p){spg(c,t,p);});
+    hp();LK('上传完成，总耗时 '+((Date.now()-st)/1000).toFixed(1)+'s');
+    rfI();
+  }catch(e){hp();LE('失败: '+e.message);}});
+
+elRF.addEventListener('click',async function(){
+  try{
+    L('读取文件信息...');sp();
+    var info=await flash.readFileInfo();
+    if(!info){hp();LW('Flash中无有效文件');elFPv.classList.add('hidden');return;}
+    L('信息确认: 大小 '+info.size+' B , 文件名 '+info.name);
+    var st=Date.now();
+    var res=await flash.readFile(function(c,t,p){spg(c,t,p);});
+    hp();if(res){LK('文件验证OK，读取耗时 '+((Date.now()-st)/1000).toFixed(1)+'s');rfI();}else LW('无有效文件');
+  }catch(e){hp();LE('失败: '+e.message);}
+});
+
+elDL.addEventListener('click',async function(){
+  try{
+    L('开始下载文件...');sp();var st=Date.now();
+    var res=await flash.readFile(function(c,t,p){spg(c,t,p);});
+    hp();
+    if(!res||!res.data.length){LW('无有效文件可供下载');return;}
+    var bl=new Blob([res.data]),a=document.createElement('a');
+    a.href=URL.createObjectURL(bl);a.download=res.name;a.click();
+    LK('下载完成: '+res.name+'，耗时 '+((Date.now()-st)/1000).toFixed(1)+'s');
+  }catch(e){hp();LE('失败: '+e.message);}
+});
+
+elWT.addEventListener('click',async function(){
+  var t=elTI.value;if(!t){LW('文本为空');return;}
+  if(!confirm('确认写入此文本吗？此操作将覆盖Flash原有文本区！')) return;
+  try{L('写入文本区...');var bl=await flash.writeText(t);LK('文本写入完成: '+bl+' 字节');}catch(e){LE('失败: '+e.message);}
+});
+
+elRT.addEventListener('click',async function(){try{L('读取文本区...');var t=await flash.readText();if(t){elTI.value=t;LK('文本读取成功');}else{elTI.value='';LW('无有效文本');}}catch(e){LE('失败: '+e.message);}});
+elCT.addEventListener('click',async function(){try{L('清除文本...');await flash.eraseRange(TEXT_START, SZ);LK('清除完成');elTI.value='';}catch(e){LE('失败: '+e.message);}});
+
+elEA.addEventListener('click',async function(){
+  if(!confirm('全片擦除会清空全部文件和文本并不可逆转，确定继续吗?'))return;
+  try{
+    L('正在全片擦除 (~40s) ，请耐心等待...');
+    elEA.disabled=true;
+    sp();
+    await flash.eraseAll(function(c,t,p){spg(c,t,p);});
+    hp();
+    LK('全片擦除完成');
+    elFPv.classList.add('hidden');
+    elTI.value='';
+  }catch(e){
+    hp(); LE('失败: '+e.message);
+  }
+  elEA.disabled=false;
+});
+
+// EEPROM 相关
+elEWT.addEventListener('click',async function(){
+  var t=elEEInp.value;if(!t){LW('文本为空');return;}
+  if(!confirm('确认将此文本写入 EEPROM 吗？\n此操作将直接覆盖原有文本！')) return;
+  try{
+    L('写入 EEPROM...'); sp(); var st = Date.now();
+    var bl=await eeprom.writeText(t, function(c,t,p){spg(c,t,p);});
+    hp(); LK('EEPROM 写入完成: '+bl+' 字节，耗时 '+((Date.now()-st)/1000).toFixed(1)+'s');
+  }catch(e){hp();LE('EEPROM失败: '+e.message);}
+});
+
+elERT.addEventListener('click',async function(){
+  try{
+    L('读取 EEPROM...'); sp(); var st = Date.now();
+    var t=await eeprom.readText(function(c,t,p){spg(c,t,p);});
+    hp();
+    if(t){elEEInp.value=t;LK('EEPROM 读取成功，耗时 '+((Date.now()-st)/1000).toFixed(1)+'s');}
+    else{elEEInp.value='';LW('EEPROM 无有效文本或为空');}
+  }catch(e){hp();LE('EEPROM失败: '+e.message);}
+});
+
+elECT.addEventListener('click',async function(){
+  if(!confirm('确认将 EEPROM 全片擦除吗？\n操作不可逆！')) return;
+  try{
+    L('开始全片擦除 EEPROM (写入全 0xFF)...'); sp(); var st = Date.now();
+    await eeprom.eraseAll(function(c,t,p){spg(c,t,p);});
+    hp(); LK('EEPROM 全片擦除完成，耗时 '+((Date.now()-st)/1000).toFixed(1)+'s');
+    elEEInp.value='';
+  }catch(e){
+    hp(); LE('EEPROM清除失败: '+e.message);
+  }
+});
+
+$$('.tab').forEach(function(t){
+  t.addEventListener('click',function(){
+    $$('.tab').forEach(function(x){x.classList.remove('on');});
+    $$('.tc').forEach(function(x){x.classList.remove('on');});
+    t.classList.add('on');
+    var tg=$('#tab-'+t.dataset.tab);
+    if(tg)tg.classList.add('on');
+  });
+});
+$('#btn-clr').addEventListener('click',function(){elLog.innerHTML='';});
+document.getElementById('plat-badge').textContent=PNM[PLAT]||PLAT;
+if(!hasWU){LE('当前浏览器不支持WebUSB');if(PLAT==='ios')elBC.textContent='iOS不可用';elBC.disabled=true;}else{L('准备就绪，请选择频率并点击连接');}
+sbe(false);
+})();
+</script>
+</body>
+</html>
